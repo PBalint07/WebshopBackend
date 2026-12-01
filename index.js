@@ -4,8 +4,11 @@ import express from 'express'
 import mysql from 'mysql2/promise'
 import { myConfig } from './configDB.js'
 
+import cors from 'cors'
+
 const app = express()
 app.use(express.json())
+app.use(cors())
 let connection
 
 try {
@@ -23,6 +26,25 @@ try {
 app.get('/categories', async (req, resp) => {
     try {
         const sql = `SELECT id, name FROM categories
+                     ORDER BY categories.name`
+
+        const [rows] = await connection.execute(sql)
+        resp.status(200).send(rows)
+
+    } catch (error) {
+        console.log(error)
+        resp.status(500).json({ msg: 'Adatbázishiba!' })
+    }
+})
+
+
+app.get('/categ', async (req, resp) => {
+    try {
+        const sql = `SELECT categories.id, categories.name,
+                     MIN(products.thumbnail) AS thumbnail
+                     FROM categories
+                     LEFT JOIN products ON categories.id = products.category_id
+                     GROUP BY categories.id, categories.name
                      ORDER BY categories.name`
 
         const [rows] = await connection.execute(sql)
@@ -76,12 +98,36 @@ app.get('/products/:categId', async (req, resp) => {
     }
 })
 
+app.get('/search/:searchedText', async (req, resp) => {
+    const { searchedText } = req.params
+    const txt=`%${searchedText}%`
+
+    try {
+        const sql = `SELECT products.id, products.title,
+        products.description, products.price, products.rating, products.brand,
+        products.category_id, products.thumbnail, categories.name AS categ_name
+        FROM products, categories
+        WHERE products.category_id = categories.id
+        AND (lower(products.title) LIKE lower('%app%')
+        OR lower(products.brand) LIKE lower('%app%'))
+        ORDER BY products.title
+            `
+
+        const [rows] = await connection.execute(sql, [txt,txt])
+        resp.status(200).send(rows)
+
+    } catch (error) {
+        console.log(error)
+        resp.status(500).json({ msg: 'Adatbázishiba!' })
+    }
+})
+
 
 //4.
 app.get('/cart', async (req, resp) => {
     try {
         const sql = `SELECT cart.product_id, products.title,
-        cart.quantity, products.price
+        cart.quantity, products.price, products.thumbnail
         FROM cart
         INNER JOIN products ON cart.product_id = products.id`
 
@@ -97,27 +143,27 @@ app.get('/cart', async (req, resp) => {
 
 //5.
 app.post('/cart', async (req, resp) => {
-    const { product_id } = req.body
+    const { productId,qty } = req.body
 
     try {
         let sql = `SELECT COUNT(*) AS nr
                    FROM cart
                    WHERE product_id = ?`
 
-        const [result] = await connection.execute(sql, [product_id])
+        const [result] = await connection.execute(sql, [productId])
 
         if (result[0].nr > 0) {
             sql = `UPDATE cart
                    SET quantity = quantity + 1
                    WHERE product_id = ?`
 
-            await connection.execute(sql, [product_id])
+            await connection.execute(sql, [productId])
 
         } else {
             sql = `INSERT INTO cart (id, product_id, quantity)
                    VALUES (NULL, ?, 1)`
 
-            await connection.execute(sql, [product_id])
+            await connection.execute(sql, [productId])
         }
 
         resp.status(201).json({ msg: 'Sikeres termékhozzáadás' })
