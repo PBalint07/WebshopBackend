@@ -108,8 +108,8 @@ app.get('/search/:searchedText', async (req, resp) => {
         products.category_id, products.thumbnail, categories.name AS categ_name
         FROM products, categories
         WHERE products.category_id = categories.id
-        AND (lower(products.title) LIKE lower('%app%')
-        OR lower(products.brand) LIKE lower('%app%'))
+        AND (lower(products.title) LIKE lower(?)
+        OR lower(products.brand) LIKE lower(?))
         ORDER BY products.title
             `
 
@@ -143,7 +143,11 @@ app.get('/cart', async (req, resp) => {
 
 //5.
 app.post('/cart', async (req, resp) => {
-    const { productId,qty } = req.body
+    const { productId, qty } = req.body
+
+    if (!Number.isInteger(productId) || !Number.isInteger(qty) || qty < 1) {
+        return resp.status(400).json({ msg: 'Hibás termékazonosító vagy mennyiség!' })
+    }
 
     try {
         let sql = `SELECT COUNT(*) AS nr
@@ -154,19 +158,19 @@ app.post('/cart', async (req, resp) => {
 
         if (result[0].nr > 0) {
             sql = `UPDATE cart
-                   SET quantity = quantity + 1
+                   SET quantity = quantity + ?
                    WHERE product_id = ?`
 
-            await connection.execute(sql, [productId])
+            await connection.execute(sql, [qty, productId])
 
         } else {
-            sql = `INSERT INTO cart (id, product_id, quantity)
-                   VALUES (NULL, ?, 1)`
+            sql = `INSERT INTO cart (product_id, quantity)
+                   VALUES (?, ?)`
 
-            await connection.execute(sql, [productId])
+            await connection.execute(sql, [productId, qty])
         }
 
-        resp.status(201).json({ msg: 'Sikeres termékhozzáadás' })
+        resp.status(201).json({ msg: 'Sikeres hozzáadás!' })
 
     } catch (error) {
         console.log(error)
@@ -197,8 +201,8 @@ app.patch('/cart/:product_id', async (req, resp) => {
             return
         }
 
-        if (result[0].quantity + quantity < 0) {
-            resp.status(400).json({ msg: 'A mennyiség nem lehet negatív!' })
+        if (Number(result[0].quantity) + quantity < 1) {
+            resp.status(400).json({ msg: 'A mennyiség legalább 1 legyen!' })
             return
         }
 
@@ -225,8 +229,8 @@ app.delete('/cart/:product_id', async (req, resp) => {
         const sql = `DELETE FROM cart
                      WHERE product_id = ?`
 
-        const [rows] = await connection.execute(sql, [product_id])
-        resp.status(200).send(rows)
+        await connection.execute(sql, [product_id])
+        resp.status(200).json({ msg: 'Sikeres törlés!' })
 
     } catch (error) {
         console.log(error)
@@ -265,12 +269,6 @@ app.get('/cart/total', async (req, resp) => {
         resp.status(500).json({ msg: 'Adatbázishiba!' })
     }
 })
-
-
-app.use((req, res, next) => {
-    console.log('BEÉRKEZETT:', req.method, req.url);
-    next();
-});
 
 
 const port = 8000
